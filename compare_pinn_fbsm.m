@@ -40,7 +40,7 @@ x0all = max(fpo.scaleX .* (1 + fpo.initSpreadFrac .* randn(6, fpo.numCells)), 0)
 x0 = x0all(:, 1:N);
 
 brOpts = opts;
-brOpts.dt = 1; brOpts.dtCtrl = 10; brOpts.maxSweeps = 20; brOpts.tolRel = 1e-5;
+brOpts.dt = 1; brOpts.dtCtrl = 10; brOpts.maxSweeps = 40; brOpts.minSweeps = 5; brOpts.tolRel = 1e-3;
 nCtrl = round(opts.T / brOpts.dtCtrl);
 spc = brOpts.dtCtrl / brOpts.dt;
 tk = (0:nCtrl-1) * brOpts.dtCtrl;

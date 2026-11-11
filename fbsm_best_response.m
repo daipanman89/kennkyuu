@@ -20,7 +20,9 @@ function [A, out] = fbsm_best_response(x0, bTraj, re, opts, A0)
 %     bTraj : struct .t(1×M), .val(4×M)  所与の血中軌跡
 %     re    : 反応速度パラメータ
 %     opts  : mfg_cost_opts() または hjbInfo.opts に以下を加えたもの
-%             .dt (1), .dtCtrl (10), .maxSweeps (20), .tolRel (1e-4),
+%             .dt (1), .dtCtrl (10), .maxSweeps (20),
+%             .tolRel (1e-2: 今回の改善 / スイープ0からの累積改善 がこれ未満で収束),
+%             .minSweeps (5: 最低これだけはスイープする),
 %             .omega0 (0.25: 緩和係数の初期値。1×N で細胞ごとに与えてもよい)
 %     A0    : 6×N×nCtrl  制御の初期値（省略時は aRef を範囲内に収めたもの）
 %   出力
@@ -43,6 +45,7 @@ function [A, out] = fbsm_best_response(x0, bTraj, re, opts, A0)
     omega = opts.omega0 .* ones(1, N);   % 細胞ごとの緩和係数（前回の値を引き継げる）
 
     [Xk, J] = forward_pass(x0, A, bk, re, opts, spc);
+    J0sum = sum(J);
     hist = struct('J', sum(J), 'pmpRes', NaN, 'nAccepted', N);
     fprintf('[FBSM] sweep %2d   総コスト %.6g\n', 0, sum(J));
 
@@ -63,14 +66,19 @@ function [A, out] = fbsm_best_response(x0, bTraj, re, opts, A0)
         % 失敗した細胞だけ ω を半分にする
         omega(~acc) = omega(~acc) / 2;
 
-        relGain = (sum(Jold) - sum(J)) / max(abs(sum(Jold)), 1e-12);
+        % 収束の判定は「総コストに対する改善」ではなく「ここまでの改善量に対する、今回の改善」で行う。
+        % w_x05 を大きくすると、総コストの大部分は細胞が動かせない x05 のずれ（b(t) で決まる）に
+        % なるので、総コストで割ると改善が常に小さく見え、2スイープで止まってしまうため。
+        stepGain  = sum(Jold) - sum(J);          % 今回のスイープで下がった量
+        totalGain = J0sum - sum(J);              % スイープ0から下がった量
+        relGain = stepGain / max(totalGain, 1e-12);
         hist(end+1) = struct('J', sum(J), 'pmpRes', pmpRes, 'nAccepted', nnz(acc)); %#ok<AGROW>
-        fprintf('[FBSM] sweep %2d   総コスト %.6g   PMP残差 %.3g   改善した細胞 %d/%d   相対改善 %.3g\n', ...
+        fprintf('[FBSM] sweep %2d   総コスト %.8g   PMP残差 %.3g   改善した細胞 %d/%d   改善(対累積) %.3g\n', ...
             sweep, sum(J), pmpRes, nnz(acc), N, relGain);
 
-        % 改善した細胞があって、その改善がごく小さくなったら収束。改善した細胞が無いときは
-        % ω を半分にしてやり直す（ω がすべて十分小さくなっても改善しなければ打ち切り）
-        if (nnz(acc) > 0 && relGain < opts.tolRel && sweep >= 2) || all(omega < 1e-3)
+        % 最低 minSweeps 回は回し、改善した細胞があって、その改善が累積改善に比べて
+        % ごく小さくなったら収束。ω がすべて十分小さくなっても改善しなければ打ち切り
+        if (sweep >= opts.minSweeps && nnz(acc) > 0 && relGain < opts.tolRel) || all(omega < 1e-3)
             break;
         end
     end
@@ -83,7 +91,7 @@ end
 
 % =====================================================================
 function opts = fill_defaults(opts)
-    d = struct('dt', 1, 'dtCtrl', 10, 'maxSweeps', 20, 'tolRel', 1e-4, 'omega0', 0.25);
+    d = struct('dt', 1, 'dtCtrl', 10, 'maxSweeps', 20, 'tolRel', 1e-2, 'minSweeps', 5, 'omega0', 0.25);
     fn = fieldnames(d);
     for i = 1:numel(fn)
         if ~isfield(opts, fn{i}) || isempty(opts.(fn{i})), opts.(fn{i}) = d.(fn{i}); end

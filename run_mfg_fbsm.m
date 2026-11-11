@@ -26,8 +26,9 @@ costOpts.T = T;
 brOpts = costOpts;          % 最適応答（FBSM）の設定
 brOpts.dt        = 1;       % 前向き・後ろ向きの時間刻み[秒]（FP と同じ）
 brOpts.dtCtrl    = 10;      % 制御を一定に保つ区間[秒]（PINN 版 FP の controlEvery と同じ）
-brOpts.maxSweeps = 20;
-brOpts.tolRel    = 1e-4;
+brOpts.maxSweeps = 40;
+brOpts.minSweeps = 5;
+brOpts.tolRel    = 1e-2;    % 今回の改善 / ここまでの累積改善 < 1% で収束
 
 N = 100;
 fpOpts = struct('T', T, 'numCells', N, 'dt', 1, 'doPlot', false, ...
