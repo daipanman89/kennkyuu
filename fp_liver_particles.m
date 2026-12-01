@@ -72,6 +72,21 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
     end
     b = bInit;
 
+    % --- 'theory' モード（理論メモ 9.2〜9.4 と同じ定義）の準備 ---
+    %   ドリフトは状態を箱 K に射影してから評価する: f(P_K(x), a, P_K(b))（状態そのものは切り詰めない）
+    %   血中は b = c + ybar。ybar = 細胞の累積フラックス y_i の平均、c は c と ybar だけの ODE で進める
+    isTheory = strcmpi(opts.stateModel, 'theory');
+    if isTheory
+        [xHi, bHi] = state_box(x, b, T);
+        % h(x,a,b) = h1(x,a) - C*b の C を数値で求める（b について厳密に線形）
+        xt = repmat(max(x(:,1), 0), 1, 5); at = repmat(aLowHigh_mid(opts), 1, 5);
+        [~, hT] = liver_cell_drift_limited(xt, at, [zeros(4,1), 1000 .* eye(4)], re, max(opts.tauFast, dt));
+        Cmat = -(hT(:, 2:5) - hT(:, 1)) ./ 1000;
+        epsY = opts.epsYFrac .* [6000; 2000; 1000; 100];
+        y = zeros(4, N); cBlood = b;      % y_i(0) = 0, c(0) = b(0)
+        nBelow = 0; nAbove = 0;           % 射影が効いた（粒子が 0 未満 / 上端より上に出た）ステップ数
+    end
+
     % --- ログ用バッファ ---
     logEvery = max(1, floor(nSteps / opts.numLogPoints));
     nLog = floor(nSteps / logEvery) + 1;
@@ -122,32 +137,47 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             end
         end
 
-        % --- 各細胞の細胞内ドリフト + 血中側フラックス ---
-        bRep = repmat(b, 1, N);
-        % 速い反応 r13 は dt 秒で使い切る速さが上限（陽的Eulerで質量が増えるのを防ぐ）
-        [dxdt, bflux] = liver_cell_drift_limited(x, a, bRep, re, max(opts.tauFast, dt));
+        if isTheory
+            % --- 理論と同じ定義: 射影したドリフト、状態は切り詰めない、y にノイズ ---
+            xp = min(max(x, 0), xHi);
+            bp = min(max(b, 0), bHi);
+            nBelow = nBelow + any(x(:) < 0);
+            nAbove = nAbove + any(x(:) > repmat(xHi, N, 1));
+            [dxdt, bflux] = liver_cell_drift_limited(xp, a, repmat(bp, 1, N), re, max(opts.tauFast, dt));
+            h1 = bflux + Cmat * bp;                                % b を含まない部分 h1(P_K(x), a)
+            x = x + dxdt .* dt + sigma .* sqrt(dt) .* randn(6, N);
+            y = y + h1 .* dt + epsY .* sqrt(dt) .* randn(4, N);
+            kb = [-r46fun(bp(1), re); -r45fun(bp(2), re); c3*r45fun(bp(2), re); r45fun(bp(2), re)];
+            cBlood = cBlood + (-Cmat * bp + kb) .* dt;
+            b = min(max(cBlood + mean(y, 2), 0), bHi);   % 細胞・方策・ログが見る血中は射影後の値
+        else
+            % --- 各細胞の細胞内ドリフト + 血中側フラックス ---
+            bRep = repmat(b, 1, N);
+            % 速い反応 r13 は dt 秒で使い切る速さが上限（陽的Eulerで質量が増えるのを防ぐ）
+            [dxdt, bflux] = liver_cell_drift_limited(x, a, bRep, re, max(opts.tauFast, dt));
 
-        % --- 細胞内状態の更新（Euler-Maruyama） ---
-        noise = sigma .* sqrt(dt) .* randn(6, N);
-        x = x + dxdt .* dt + noise;
-        x = max(x, 0); % 非負制約
+            % --- 細胞内状態の更新（Euler-Maruyama） ---
+            noise = sigma .* sqrt(dt) .* randn(6, N);
+            x = x + dxdt .* dt + noise;
+            x = max(x, 0); % 非負制約
 
-        % --- 血中プールの更新 ---
-        % liver_cell_drift.m の bflux は「フルVoLの代表エージェント」として
-        % 既に VoL/VoB スケーリング込みで計算されている。N細胞に一般化する際は
-        % 1細胞あたり VoL/N を負担させて総和する ( = sum(bflux_k)/N = mean(bflux) )
-        % のと等価なので、ここでは単純平均するだけでよい（VoL/VoBを再度掛けない）。
-        cellContribToBlood = mean(bflux, 2); % 4×1
+            % --- 血中プールの更新 ---
+            % liver_cell_drift.m の bflux は「フルVoLの代表エージェント」として
+            % 既に VoL/VoB スケーリング込みで計算されている。N細胞に一般化する際は
+            % 1細胞あたり VoL/N を負担させて総和する ( = sum(bflux_k)/N = mean(bflux) )
+            % のと等価なので、ここでは単純平均するだけでよい（VoL/VoBを再度掛けない）。
+            cellContribToBlood = mean(bflux, 2); % 4×1
 
-        r45 = r45fun(b(2), re);
-        r46 = r46fun(b(1), re);
-        dGLU  = cellContribToBlood(1) - r46;
-        dVLDL = cellContribToBlood(2) - r45;
-        dFFA  = cellContribToBlood(3) + c3*r45;
-        dGLR  = cellContribToBlood(4) + r45;
+            r45 = r45fun(b(2), re);
+            r46 = r46fun(b(1), re);
+            dGLU  = cellContribToBlood(1) - r46;
+            dVLDL = cellContribToBlood(2) - r45;
+            dFFA  = cellContribToBlood(3) + c3*r45;
+            dGLR  = cellContribToBlood(4) + r45;
 
-        b = b + [dGLU; dVLDL; dFFA; dGLR] .* dt;
-        b = max(b, 0);
+            b = b + [dGLU; dVLDL; dFFA; dGLR] .* dt;
+            b = max(b, 0);
+        end
 
         if mod(step, logEvery) == 0
             li = li + 1;
@@ -173,6 +203,12 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             'dt', dt, 'dtCtrl', opts.controlEvery * dt, 'T', T);
     end
     info = struct('opts', opts, 'bInit', bInit);
+    if isTheory
+        info.xHi = xHi; info.bHi = bHi; info.Cmat = Cmat;
+        info.fracBelow = nBelow / nSteps;   % どれかの粒子が 0 未満にいたステップの割合（下端の射影が効いた）
+        info.fracAbove = nAbove / nSteps;   % どれかの粒子が上端より上にいたステップの割合
+        traj.yFinal = y;
+    end
 
     save('fp_solution.mat', 'traj', 'info', 'bTrajNew');
     fprintf('[FP] シミュレーション完了。 b(0) = [%s] -> b(T) = [%s]\n', ...
@@ -208,6 +244,11 @@ function plot_fp_results(traj)
 end
 
 % =====================================================================
+function a = aLowHigh_mid(opts)
+    a = (opts.aLow + opts.aHigh) ./ 2;
+end
+
+% =====================================================================
 function opts = parse_opts(opts)
     c = mfg_cost_opts();   % 制御範囲・スケール・時間などは mfg_cost_opts.m と共通
     defaults = struct( ...
@@ -225,7 +266,10 @@ function opts = parse_opts(opts)
         'controlEvery',   1, ...     % 制御を何ステップごとに再計算するか（間はゼロ次ホールド）
         'tauFast',        c.tauFast, ... % 速い反応 r13 の頭打ちの時定数[秒]
         'recordCells',    0, ...     % 共状態計算用に制御を記録する細胞数（0なら記録しない）
-        'x0',             [] ...     % 6×N の初期状態を直接与える場合（[]なら乱数で生成）
+        'x0',             [], ...    % 6×N の初期状態を直接与える場合（[]なら乱数で生成）
+        'stateModel',     c.stateModel, ... % 'clip'（従来: 状態を max(x,0) で切り詰め）/
+                                     % 'theory'（理論と同じ: 射影したドリフト＋累積フラックス y にノイズ ε）
+        'epsYFrac',       0.01 / sqrt(24*3600) ... % 'theory' での y のノイズ ε = epsYFrac*[6000;2000;1000;100]
     );
     fn = fieldnames(defaults);
     for k = 1:numel(fn)
