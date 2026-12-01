@@ -8,6 +8,9 @@
 %     推定3: 高血糖へ上がる経路（GLU: 6000 → 9000）
 %     推定4: 制御なし（aRef のまま）で FP を回したときの経路
 %   どの推定も b(0) = b0 は同じ（FP は常に b0 から始まる）。
+%   混合率は 1/k（1 回目で初期推定を捨てる）にする。1/(k+1) だと初期推定が重み 1/(k+1) で
+%   残り、反復が少ないうちは「初期推定の名残り」と「別の均衡」の区別がつかないため。
+%   判定は、推定どうしの差が反復とともに 0 へ向かって縮むかどうかで行う（差の推移を表示する）。
 %   結果は uniqueness_results.mat に保存し、図を描く。
 %   重いので、既定では細胞数・反復回数を run_mfg_fbsm.m より少なくしている。
 
@@ -16,7 +19,7 @@ clearvars; clc;
 %% ---- 設定 ----
 T            = 24*3600;
 N            = 30;      % 細胞数（run_mfg_fbsm.m は100）
-maxOuterIter = 15;
+maxOuterIter = 20;
 tolRel       = 1e-3;
 
 costOpts = mfg_cost_opts();
@@ -48,7 +51,7 @@ for g = 1:nG
     fprintf('\n===== 推定 %d: %s =====\n', g, names{g});
     tic;
     [bT, ~, info] = mfg_fbsm_solve(guesses{g}, x0, b0, re, costOpts, brOpts, fpOpts, ...
-                                   maxOuterIter, tolRel, [], true);
+                                   maxOuterIter, tolRel, [], true, true);
     res{g} = struct('bTraj', bT, 'info', info, 'time', toc);
 end
 
@@ -66,13 +69,27 @@ for i = 1:nG
     end
 end
 disp(D);
+% 差の推移: 推定 g と推定 1 の差（反復ごと）。縮んでいれば同じ均衡へ向かっている
+fprintf('\n推定1 との差の推移（反復ごと。共通の反復数まで）\n');
+kMin = min(cellfun(@(r) r.info.iters, res));
+Dk = zeros(nG, kMin);
+for k = 1:kMin
+    B1 = res{1}.info.bHist{k};
+    for g = 2:nG
+        Bg = interp1(res{g}.info.bHist{k}.t, res{g}.info.bHist{k}.val', B1.t, 'linear', 'extrap')';
+        Dk(g, k) = norm(Bg - B1.val, 'fro') / norm(B1.val, 'fro');
+    end
+end
+for g = 2:nG
+    fprintf('  %-14s %s\n', names{g}, mat2str(Dk(g, :), 3));
+end
 fprintf('最後の不動点残差: %s\n', mat2str(cellfun(@(r) r.info.relChange(end), res), 3));
 fprintf('平均コスト       : %s\n', mat2str(cellfun(@(r) r.info.Jmean(end), res), 6));
 fprintf('GLU(T)           : %s\n', mat2str(squeeze(Bc(1, end, :))', 5));
-fprintf(['読み方: 相対差が不動点残差と同じ程度（1e-3〜1e-2）なら、どの推定からも同じ均衡に\n', ...
-         '行っている（一意性の数値的な裏づけ。証明ではない）。大きく違う組があれば、\n', ...
-         '均衡が複数ある可能性がある。\n']);
-save('uniqueness_results.mat', 'res', 'names', 'guesses', 'D', 'Bc', 'tc', '-v7.3');
+fprintf(['読み方: 差が反復とともに縮み、最後に不動点残差と同じ程度（1e-3〜1e-2）になれば、\n', ...
+         'どの推定からも同じ均衡に行っている（一意性の数値的な裏づけ。証明ではない）。\n', ...
+         '差が縮まずに残り、どちらも不動点残差が小さいなら、均衡が複数ある可能性がある。\n']);
+save('uniqueness_results.mat', 'res', 'names', 'guesses', 'D', 'Dk', 'Bc', 'tc', '-v7.3');
 
 figure('Name', '初期推定を変えたときの均衡');
 lbl = {'GLU', 'VLDL', 'FFA', 'GLR'};
