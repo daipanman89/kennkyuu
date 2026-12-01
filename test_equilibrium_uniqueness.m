@@ -50,9 +50,10 @@ res = cell(1, nG);
 for g = 1:nG
     fprintf('\n===== 推定 %d: %s =====\n', g, names{g});
     tic;
-    [bT, ~, info] = mfg_fbsm_solve(guesses{g}, x0, b0, re, costOpts, brOpts, fpOpts, ...
+    [bT, Ag, info] = mfg_fbsm_solve(guesses{g}, x0, b0, re, costOpts, brOpts, fpOpts, ...
                                    maxOuterIter, tolRel, [], true, true);
     res{g} = struct('bTraj', bT, 'info', info, 'time', toc);
+    res{g}.A = Ag;
 end
 
 %% ---- 比較 ----
@@ -85,11 +86,37 @@ for g = 2:nG
 end
 fprintf('最後の不動点残差: %s\n', mat2str(cellfun(@(r) r.info.relChange(end), res), 3));
 fprintf('平均コスト       : %s\n', mat2str(cellfun(@(r) r.info.Jmean(end), res), 6));
+fprintf('最後の FBSM      : スイープ数 %s,  PMP残差 %s\n', ...
+    mat2str(cellfun(@(r) r.info.sweeps(end), res)), mat2str(cellfun(@(r) r.info.pmpRes(end), res), 3));
 fprintf('GLU(T)           : %s\n', mat2str(squeeze(Bc(1, end, :))', 5));
 fprintf(['読み方: 差が反復とともに縮み、最後に不動点残差と同じ程度（1e-3〜1e-2）になれば、\n', ...
          'どの推定からも同じ均衡に行っている（一意性の数値的な裏づけ。証明ではない）。\n', ...
          '差が縮まずに残り、どちらも不動点残差が小さいなら、均衡が複数ある可能性がある。\n']);
-save('uniqueness_results.mat', 'res', 'names', 'guesses', 'D', 'Dk', 'Bc', 'tc', '-v7.3');
+%% ---- 最適応答の一致チェック：同じ b(t) に対して、各推定の最終制御から FBSM を回し直す ----
+% 平均コストは「その反復の入力の b(t)」に対する値なので、推定ごとに b(t) がわずかに違う。
+% さらに x05 の目標からのずれが大きいと、コストは b(t) の小さな差を数倍に拡大する。
+% そこで b(t) を推定1 の均衡に固定し、各推定の制御から FBSM を十分に回して比べる。
+%   制御が違うのに、コストも PMP 残差も小さく同じ → 最適応答が複数ある（非凸性）の数値的な証拠
+%   制御もコストも一致                            → 推定ごとの差は FBSM の打ち切りか b(t) の差による
+brLong = brOpts; brLong.maxSweeps = 3 * brOpts.maxSweeps; brLong.minSweeps = 2 * brOpts.minSweeps;
+brLong.tolRel = brOpts.tolRel / 10;
+bRef = res{1}.bTraj;
+BR = cell(1, nG);
+fprintf('\n===== 最適応答の一致チェック（b(t) を推定1 の均衡に固定） =====\n');
+for g = 1:nG
+    [Ab, ob] = fbsm_best_response(x0, bRef, re, brLong, res{g}.A);
+    BR{g} = struct('A', Ab, 'J', ob.J, 'pmpRes', ob.hist(end).pmpRes, 'sweeps', numel(ob.hist) - 1);
+end
+fprintf('\n%-14s %10s %10s %8s %14s\n', '推定', '平均コスト', 'PMP残差', 'スイープ', '推定1との制御差');
+for g = 1:nG
+    dA = norm(BR{g}.A(:) - BR{1}.A(:)) / max(norm(BR{1}.A(:)), 1e-12);
+    fprintf('%-14s %10.6g %10.3g %8d %14.3g\n', names{g}, mean(BR{g}.J), BR{g}.pmpRes, BR{g}.sweeps, dA);
+end
+fprintf(['読み方: 制御差が大きいのにコストの差が小さく PMP 残差も小さいなら、最適応答が\n', ...
+         '一つに決まっていない（Djete の測度値解を使う理由になる）。PMP 残差が大きいままなら\n', ...
+         'FBSM が収束しきっていない。\n']);
+
+save('uniqueness_results.mat', 'BR', 'res', 'names', 'guesses', 'D', 'Dk', 'Bc', 'tc', '-v7.3');
 
 figure('Name', '初期推定を変えたときの均衡');
 lbl = {'GLU', 'VLDL', 'FFA', 'GLR'};
