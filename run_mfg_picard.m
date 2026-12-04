@@ -36,6 +36,13 @@ tolRel       = 1e-3;
 % 途中から再開する場合は、その反復番号を入れる（例: 20 なら mfg_iter_20.mat から再開）。
 % 0 なら最初から。再開時も不動点残差・b(T)の推移は plot_picard_convergence.m で見られる。
 resumeFrom   = 0;
+% 方策 a*(t,x,b) = argmin_a H に渡す血中:
+%   'actual' : シミュレーション中の実際の血中 B^N(t)（従来どおり。細胞が血中を感知する閉ループ）
+%   'path'   : 固定経路 bTraj(t)（∇V を学習したのと同じ経路。細胞どうしが独立になる）
+% 結果ファイルは 'actual' なら従来どおり mfg_iter_XX.mat / mfg_state.mat、
+% 'path' なら mfg_path_iter_XX.mat / mfg_path_state.mat（上書きしないように分ける）。
+% plot_picard_convergence.m で見るときは prefix を 'mfg_path_iter_' にする。
+policyBloodMode = 'actual';
 
 % PINN版のオプション
 hjbOpts = struct('T', T, 'numIters', 40000, 'batchSize', 256, ...
@@ -55,6 +62,11 @@ b0 = [6000; 2000; 1000; 100]; % [GLU;VLDL;FFA;GLR]
 
 % 初回のbTraj推定：時間一定（b0のまま）と仮定してスタート
 bTraj = struct('t', [0, T], 'val', [b0, b0]);
+if strcmp(policyBloodMode, 'path')
+    filePrefix = 'mfg_path_iter_'; stateFile = 'mfg_path_state.mat';
+else
+    filePrefix = 'mfg_iter_';      stateFile = 'mfg_state.mat';
+end
 refTraj = []; % 初回はまだFPの実軌道が無いので、チャンク開始点は一様サンプリングのみ
 
 bHistoryFinal = zeros(4, maxOuterIter+1); % 各反復での b(T)（終端値）の推移を記録（収束の目安表示用）
@@ -62,13 +74,13 @@ bHistoryFinal(:,1) = b0;
 valueNet = []; policyNet = []; % 2回目以降は前回のネットからウォームスタートする
 
 if resumeFrom > 0
-    Rz = load(sprintf('mfg_iter_%02d.mat', resumeFrom), 'bTraj', 'valueNet', 'policyNet', 'traj', 'cs');
+    Rz = load(sprintf('%s%02d.mat', filePrefix, resumeFrom), 'bTraj', 'valueNet', 'policyNet', 'traj', 'cs');
     bTraj = Rz.bTraj; valueNet = Rz.valueNet; policyNet = Rz.policyNet;
     refTraj = struct('t', Rz.traj.t, 'xAll', Rz.traj.xAll);
     if isfield(Rz, 'cs') && ~isempty(Rz.cs), refTraj.costate = Rz.cs; end
     bHistoryFinal(:, 1:resumeFrom) = NaN;
     bHistoryFinal(:, resumeFrom+1) = bTraj.val(:,end);
-    fprintf('mfg_iter_%02d.mat から再開します。\n', resumeFrom);
+    fprintf('%s%02d.mat から再開します。\n', filePrefix, resumeFrom);
 end
 
 for k = resumeFrom+1:maxOuterIter
@@ -95,6 +107,8 @@ for k = resumeFrom+1:maxOuterIter
     else
         fpPolicy = policyNet;
     end
+    fpOpts.policyBlood = policyBloodMode;   % 'actual' または 'path'
+    fpOpts.bPath = bTraj;                   % 'path' のとき方策に渡す経路（今回 ∇V を学習した経路）
     [bTrajNew, traj, fpInfo] = fp_liver_particles(fpPolicy, bTraj.val(:,1), fpOpts); %#ok<ASGLU>
 
     % --- 次回のHJB学習で使う「実際に訪れた点」として今回のtrajを保存 ---
@@ -126,7 +140,7 @@ for k = resumeFrom+1:maxOuterIter
     bTraj = struct('t', bTrajNew.t, 'val', bUpdatedVal);
     bHistoryFinal(:,k+1) = bUpdatedVal(:,end);
 
-    save(sprintf('mfg_iter_%02d.mat', k), 'bTraj', 'valueNet', 'policyNet', 'traj', 'hjbInfo', 'fpInfo', 'cs', '-v7.3');
+    save(sprintf('%s%02d.mat', filePrefix, k), 'bTraj', 'valueNet', 'policyNet', 'traj', 'hjbInfo', 'fpInfo', 'cs', '-v7.3');
 
     if relChange < tolRel
         fprintf('\n収束しました（不動点残差 %.4g < 許容値 %.4g）。反復 %d で終了。\n', ...
@@ -136,7 +150,7 @@ for k = resumeFrom+1:maxOuterIter
     end
 end
 
-save('mfg_state.mat', 'bTraj'); % 次回起動時のウォームスタート用
+save(stateFile, 'bTraj', 'policyBloodMode'); % 次回起動時のウォームスタート用
 
 figure('Name','Picard反復の収束履歴（終端値 b(T)）');
 plot(0:size(bHistoryFinal,2)-1, bHistoryFinal', '-o'); grid on;

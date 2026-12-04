@@ -19,6 +19,8 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
 %                 controlMode='argminH' では argmin_policy.m を包んだ @(t,x,b) を渡す。
 %     bInit     : 4×1  血中因子の初期値（省略時は DDPG と同じ [6000;2000;1000;100]）
 %     opts      : struct（省略可）。PARSE_OPTS 参照。
+%                 .policyBlood = 'actual'（既定。方策に実際の血中 B^N(t) を渡す）/
+%                                'path'（固定経路 .bPath を渡す）
 %
 %   出力
 %     bTrajNew : struct  .t(1×M), .val(4×M)  母集団が再構成した血中因子の軌跡
@@ -121,7 +123,15 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
         % --- 方策の評価（controlEvery ステップごとに更新し、その間は保持する） ---
         if mod(step-1, opts.controlEvery) == 0
             if isFuncPolicy && nargin(policyNet) >= 3
-                a = policyNet(tCur, x, b); % argmin_policy など、血中状態 b も使う方策
+                % 方策に渡す血中: 'actual' = シミュレーション中の実際の血中 B^N(t)（従来どおり）、
+                % 'path' = 固定経路 bPath(t)（∇V を学習したのと同じ経路。細胞どうしが独立になる）。
+                % どちらでも、血中・細胞のダイナミクスと recB には実際の b を使う。
+                if strcmp(opts.policyBlood, 'path') && ~isempty(opts.bPath)
+                    bPol = interp1(opts.bPath.t, opts.bPath.val', tCur, 'linear', 'extrap')';
+                else
+                    bPol = b;
+                end
+                a = policyNet(tCur, x, bPol); % argmin_policy など、血中状態 b も使う方策
             elseif isFuncPolicy
                 a = policyNet(tCur, x); % 6×N の double
             else
@@ -203,6 +213,8 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             'dt', dt, 'dtCtrl', opts.controlEvery * dt, 'T', T);
     end
     info = struct('opts', opts, 'bInit', bInit);
+    info.stateModel  = opts.stateModel;    % 'clip'（従来）/ 'theory'（理論メモ 9.4）
+    info.policyBlood = opts.policyBlood;   % 'actual' / 'path'
     if isTheory
         info.xHi = xHi; info.bHi = bHi; info.Cmat = Cmat;
         info.fracBelow = nBelow / nSteps;   % どれかの粒子が 0 未満にいたステップの割合（下端の射影が効いた）
@@ -269,7 +281,9 @@ function opts = parse_opts(opts)
         'x0',             [], ...    % 6×N の初期状態を直接与える場合（[]なら乱数で生成）
         'stateModel',     c.stateModel, ... % 'clip'（従来: 状態を max(x,0) で切り詰め）/
                                      % 'theory'（理論と同じ: 射影したドリフト＋累積フラックス y にノイズ ε）
-        'epsYFrac',       0.01 / sqrt(24*3600) ... % 'theory' での y のノイズ ε = epsYFrac*[6000;2000;1000;100]
+        'epsYFrac',       0.01 / sqrt(24*3600), ... % 'theory' での y のノイズ ε = epsYFrac*[6000;2000;1000;100]
+        'policyBlood',    'actual', ... % 方策に渡す血中: 'actual'=実際のB^N(t), 'path'=固定経路bPath
+        'bPath',          [] ...        % policyBlood='path' のときの経路 struct(.t, .val)
     );
     fn = fieldnames(defaults);
     for k = 1:numel(fn)
