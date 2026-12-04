@@ -8,6 +8,7 @@
 %   なお下端（0）の射影は、枯渇しやすい x07・x09 がノイズで少し負になるため頻繁に効く。
 %   これは理論のモデルの定義どおりの挙動（ドリフトは 0 での値を使う）で、負の幅は σ 程度。
 %   制御には fbsm_state.mat の最適制御（あれば）、なければ aRef（基準の制御）を使う。
+%   重みつき総量 M(t) も両モードで計算し、'clip' の切り詰めで増えた物質の量を時間ごとに表示する。
 
 clearvars; clc;
 T = 24*3600; N = 100;
@@ -42,6 +43,31 @@ fprintf('実際の最大値: x %s\n              b %s\n', ...
 fprintf('x の最小値（theory。負なら 0 の境界をノイズで越えている）: %s\n', ...
     mat2str(min(min(t2.xAll, [], 3), [], 2)', 3));
 
+% 重みつき総量 M(t)（total_mass.m）。'clip' は負になった分を 0 に切り上げるので物質が増える。
+% 2 つのモードの M の差が、切り詰めで「無から」増えた物質の量の目安になる。
+nL = numel(t1.t);
+M1 = zeros(1, nL); M2 = zeros(1, nL);
+for j = 1:nL
+    M1(j) = total_mass(t1.xAll(:, :, j), t1.b(:, j));
+    M2(j) = total_mass(t2.xAll(:, :, j), t2.b(:, j));
+end
+fprintf('\n重みつき総量 M（M(0) に対する比）と、clip の切り詰めで足された物質（M(0) に対する %%）\n');
+fprintf('  （2 つのモードはノイズの乱数列がずれるので、M の差にはノイズの違いも入る。\n');
+fprintf('    切り詰めの影響は「足された量」で見る）\n');
+for th = [1 2 6 12 24]
+    [~, j] = min(abs(t1.t / 3600 - th));
+    if abs(t1.t(j) / 3600 - th) > 0.5, continue; end
+    fprintf('  %4.1f 時間: M/M0 clip %.5f, theory %.5f   切り詰めで足された量 %.3f %%\n', t1.t(j) / 3600, ...
+        M1(j) / M1(1), M2(j) / M2(1), 100 * t1.clipMass(j) / M1(1));
+end
+fprintf('  終端（%.1f 時間）: 切り詰めで足された量 %.3f %%\n', t1.t(end) / 3600, 100 * t1.clipMass(end) / M1(1));
+for th = [2 24]
+    [~, j1] = min(abs(b1.t / 3600 - th));
+    if abs(b1.t(j1) / 3600 - th) > 0.5, continue; end
+    fprintf('  %4.1f 時間までの血中経路の相対差: %.3e\n', b1.t(j1) / 3600, ...
+        norm(b2.val(:, 1:j1) - b1.val(:, 1:j1), 'fro') / norm(b1.val(:, 1:j1), 'fro'));
+end
+
 figure('Name', '状態モデルの比較（clip vs theory）');
 lbl = {'GLU', 'VLDL', 'FFA', 'GLR'};
 for s = 1:4
@@ -50,3 +76,6 @@ for s = 1:4
     grid on; xlabel('time [hour]'); title(lbl{s});
     if s == 1, legend({'clip（従来）', 'theory（理論の定義）'}, 'Location', 'best'); end
 end
+figure('Name', '重みつき総量 M(t)');
+plot(t1.t / 3600, M1 / M1(1), '-', t2.t / 3600, M2 / M2(1), '--', 'LineWidth', 1.3); grid on;
+xlabel('time [hour]'); ylabel('M(t) / M(0)'); legend({'clip（従来）', 'theory（理論の定義）'}, 'Location', 'best');

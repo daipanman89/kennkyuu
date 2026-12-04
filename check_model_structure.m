@@ -51,7 +51,7 @@ for withNoise = [false, true]
     sigma = withNoise * (0.05 / sqrt(T)) .* c.scaleX;
     x = x0; b = b0; ybar = zeros(4, 1); cRec = b0 - ybar;   % 再構成用: c = b - ybar
     wx = [1;1;1;1;8;25];
-    M = zeros(1, nSteps/dtCtrl + 1); sinkInt = 0; kk = 1;
+    M = zeros(1, nSteps/dtCtrl + 1); sinkInt = 0; kk = 1; clipAdd = 0;   % clipAdd: 切り詰めで足した物質
     [M(1), ~] = total_mass(x, b, [], re);
     maxRecErr = 0; maxCell = max(wx' * x); maxB = 0;
     inflowInt = 0; maxExcess = -Inf;   % (3) 用: 血中からの流入の累積  ∫ w'*B*b dt
@@ -62,8 +62,10 @@ for withNoise = [false, true]
         [dxdt, hb] = liver_cell_drift_limited(x, a, repmat(b, 1, N), re, tau);
         [~, sink] = total_mass(x, b, a, re);
         h1 = hb + Cmat * b;                        % h1(x,a) = h(x,a,b) + C*b（b を含まない部分）
-        x = max(x + dxdt .* dt + sigma .* sqrt(dt) .* randn(6, N), 0);
-        b = max(b + (mean(hb, 2) + kfun(b)) .* dt, 0);           % 直接計算（FP と同じ）
+        xPre = x + dxdt .* dt + sigma .* sqrt(dt) .* randn(6, N);
+        bPre = b + (mean(hb, 2) + kfun(b)) .* dt;                 % 直接計算（FP と同じ）
+        clipAdd = clipAdd + VoL * mean(wx' * max(-xPre, 0)) + VoB * ([1;25;8;1]' * max(-bPre, 0));
+        x = max(xPre, 0); b = max(bPre, 0);
         % (4) 拡張状態による再構成: 血中を「ybar（細胞の累積フラックスの平均）」と
         %     c = b - ybar に分け、c は c と ybar だけの ODE で進める（細胞の個々の値は使わない）
         bRec = cRec + ybar;                                       % 今の時刻の再構成値
@@ -83,6 +85,8 @@ for withNoise = [false, true]
     fprintf('\n[%s]\n', tag{withNoise + 1});
     fprintf('(2) 総量 M: %.6g -> %.6g,  増加した区間の割合 %.1f %%,  M(T) + ∫sink - M(0) = %.3g（相対 %.2e）\n', ...
         M(1), M(end), 100 * mean(diff(M) > 1e-9 * M(1)), M(end) + sinkInt - M(1), (M(end) + sinkInt - M(1)) / M(1));
+    fprintf('    うち切り詰め（max(・,0)）で足した物質 %.3g（M(0) の %.3f %%）。残りはノイズと Euler 法の誤差\n', ...
+        clipAdd, 100 * clipAdd / M(1));
     fprintf('(3) 1 細胞の重みつき総量 w''x の最大値 %.4g（初期の最大 %.4g）,  血中の最大値 %.4g\n', ...
         maxCell, max(wx' * x0), maxB);
     fprintf('    上界 w''x_i(0) + ∫w''B b dt からのはみ出しの最大 %.3g（<= 0 なら上界が成り立つ）\n', maxExcess);

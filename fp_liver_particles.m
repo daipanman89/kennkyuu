@@ -45,7 +45,9 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
     end
 
     N       = opts.numCells;
-    VoB     = 5; VoL = 1.5; %#ok<NASGU> liver_cell_drift.m 内でのみ使用（bfluxに内蔵済み）
+    VoB     = 5; VoL = 1.5; % 流束は liver_cell_drift.m の bflux に内蔵済み。ここでは総量 M の計算にだけ使う
+    wX = [1;1;1;1;8;25]; wB = [1;25;8;1];   % total_mass.m と同じ重み
+    clipAdd = 0;                            % 'clip' の切り詰めで足した物質の累計（M の単位）
     scaleX  = opts.scaleX;
     sigma   = opts.sigmaFrac .* scaleX;
     T       = opts.T;
@@ -99,6 +101,7 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
     xAllLog  = zeros(6, N, nLog); % 100細胞ぶんの状態をまるごと記録
                                    % (次回HJB学習で「実際に訪れた点」として使う)
     aMeanLog = zeros(6, nLog);    % 方策出力aの母集団平均（診断用）
+    clipLog  = zeros(1, nLog);    % 'clip' の切り詰めで足した物質の累計（M の単位）
     li = 1;
     tLog(1) = 0; bLog(:,1) = b; xMeanLog(:,1) = mean(x,2); xStdLog(:,1) = std(x,0,2);
     xAllLog(:,:,1) = x;
@@ -169,7 +172,9 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             % --- 細胞内状態の更新（Euler-Maruyama） ---
             noise = sigma .* sqrt(dt) .* randn(6, N);
             x = x + dxdt .* dt + noise;
-            x = max(x, 0); % 非負制約
+            % 非負制約。切り詰めで足した物質の量（重みつき総量 M の単位）を記録する
+            clipAdd = clipAdd + VoL * mean(wX' * max(-x, 0));
+            x = max(x, 0);
 
             % --- 血中プールの更新 ---
             % liver_cell_drift.m の bflux は「フルVoLの代表エージェント」として
@@ -186,6 +191,7 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             dGLR  = cellContribToBlood(4) + r45;
 
             b = b + [dGLU; dVLDL; dFFA; dGLR] .* dt;
+            clipAdd = clipAdd + VoB * (wB' * max(-b, 0));
             b = max(b, 0);
         end
 
@@ -197,17 +203,19 @@ function [bTrajNew, traj, info] = fp_liver_particles(policyNet, bInit, opts)
             xStdLog(:,li)  = std(x,0,2);
             xAllLog(:,:,li) = x;
             aMeanLog(:,li) = mean(a,2);
+            clipLog(li) = clipAdd;
         end
     end
     tLog = tLog(1:li); bLog = bLog(:,1:li);
     xMeanLog = xMeanLog(:,1:li); xStdLog = xStdLog(:,1:li);
     xAllLog = xAllLog(:,:,1:li);
     aMeanLog = aMeanLog(:,1:li);
+    clipLog = clipLog(1:li);
 
     bTrajNew = struct('t', tLog', 'val', bLog);
 
     traj = struct('t', tLog, 'b', bLog, 'xMean', xMeanLog, 'xStd', xStdLog, ...
-                   'xAll', xAllLog, 'aMean', aMeanLog, 'xFinal', x, 'aFinal', a);
+                   'xAll', xAllLog, 'aMean', aMeanLog, 'xFinal', x, 'aFinal', a, 'clipMass', clipLog);
     if nRec > 0
         traj.ctrlRec = struct('x0', recX0, 'a', recA(:,:,1:ic), 'b', recB(:,1:ic), ...
             'dt', dt, 'dtCtrl', opts.controlEvery * dt, 'T', T);
