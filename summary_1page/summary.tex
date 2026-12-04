@@ -1,0 +1,91 @@
+% 研究概要（1ページ）  コンパイル: lualatex summary.tex
+\documentclass[a4paper,twocolumn,9pt]{ltjsarticle}
+\usepackage[top=14mm,bottom=12mm,left=14mm,right=14mm,columnsep=7mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.2em}
+\pagestyle{empty}
+\setlength{\abovedisplayskip}{2pt}\setlength{\belowdisplayskip}{2pt}
+\setlength{\abovedisplayshortskip}{1pt}\setlength{\belowdisplayshortskip}{1pt}
+\setlength{\textfloatsep}{4pt}\setlength{\intextsep}{3pt}\setlength{\abovecaptionskip}{1pt}
+\renewcommand{\section}[1]{\par\vspace{3pt}\noindent{\large\bfseries #1}\par\vspace{1pt}}
+\newcommand{\sub}[1]{\par\vspace{1pt}\noindent{\bfseries #1}\quad}
+
+\begin{document}
+\twocolumn[{%
+\noindent 2026年度\par\vspace{2pt}
+\noindent\begin{tabular}{|>{\centering\arraybackslash}p{24mm}|>{\centering\arraybackslash}p{58mm}|>{\centering\arraybackslash}p{24mm}|>{\centering\arraybackslash}p{58mm}|}\hline
+学籍番号 & （学籍番号） & 氏名 & （氏名）\\\hline
+指導教員 & \multicolumn{3}{c|}{（指導教員）}\\\hline
+題目 & \multicolumn{3}{>{\centering\arraybackslash}p{144mm}|}{\rule{0pt}{11pt}肝臓代謝制御の平均場ゲームとしての定式化と\newline その数値解法（PINN と前向き・後ろ向きスイープ法）}\\\hline
+\end{tabular}\par\vspace{8pt}}]
+
+\section{1\quad はじめに}
+肝臓は血中のグルコースや脂質を取り込み・放出して恒常性を保つ．既存研究では肝臓全体を1つの制御器とみなし，DDPG で血糖（目標 GLU $=5000$）と細胞内 coa（目標 $1000$）を制御した．本研究では肝臓を多数の肝細胞の集団とみなし，各細胞が自分のコストを最小化する\textbf{平均場ゲーム（MFG）}として定式化する．細胞どうしは血中を介してのみ相互作用する．本発表では，(i) このモデルが MFG の理論枠組みの中で成立すること（均衡の存在と近似ナッシュ性），(ii) その均衡を数値的に求めた結果（PINN と FBSM の比較）を報告する．
+
+\section{2\quad 肝臓代謝 MFG の定式化と理論}
+\sub{モデル}江藤［4］のトポロジカルモデルを用いる．細胞 $i$ の状態 $X^i\in\mathbb{R}^6$（x05〜x10），制御 $\alpha^i\in U$（6種のホルモン作用．$U$ は上下限つきの箱），血中 $b\in\mathbb{R}^4$（GLU, VLDL, FFA, GLR）として
+\begin{align*}
+dX^i_t &= \bigl[f_1(X^i_t,\alpha^i_t)+B\,b_t\bigr]dt+\sigma\,dW^i_t,\\
+\dot b_t &= \tfrac1N\textstyle\sum_i h_1(X^i_t,\alpha^i_t)-C\,b_t+k(b_t),\\
+J^i &= \mathbb{E}\Bigl[\textstyle\int_0^T L(X^i_t,\alpha^i_t)\,dt+g(X^i_T)\Bigr].
+\end{align*}
+コードから数値で同定すると，血中は細胞の式に\textbf{線形・加法的}に入る（相対残差 $10^{-14}$，$B$ の非零要素は $1/3$，$C=\mathrm{diag}(0.1,0,0.1,0.1)$）．均衡は血中経路の不動点 $\Phi(b)=b$（$b$ を所与→各細胞の最適応答→分布→新しい $b$）として定義する．
+
+\sub{理論上の難しさ}(a) 血中は ODE なので過去の分布の履歴で決まる（記憶），(b) 血中へのフラックス $h_1$ が制御に依存する（制御の MFG），(c) 最適制御が一意でない（非凸），(d) コストに分布の項がなく単調性がない．
+
+\sub{状態の拡張（本研究の要点）}各細胞に累積フラックス $dY^i=h_1(X^i,\alpha^i)dt+\varepsilon\,d\tilde W^i$（$Y^i_0=0$）を加えると，$c=b-\bar y$ は $\dot c=-C(c+\bar y)+k(c+\bar y)$ を満たす．よって $b=\Gamma(\pi)$ は\textbf{状態分布の経路だけの関数}となり，(a)(b) は「状態分布の経路に依存する MFG」に帰着する．$\Gamma$ は $W_1$ についてリプシッツ．
+
+\sub{有界性}重み $w_x=(1,1,1,1,8,25)$, $w_b=(1,25,8,1)$ の総量 $M$ は内部反応・細胞と血中の交換で保存され，$\dot M=-(V_L\overline{r_{17}}+V_B r_{46})\le 0$（数値誤差 $5.8\times10^{-8}$）．ノイズ下では有界集合は不変でないので，箱 $K'$ への射影 $P$ を通したドリフト $f_1(P(x),a)+B\,P(b)$ をモデルの定義とする．
+
+\sub{定理}Djete［1］の仮定（$U$ コンパクト，係数有界・リプシッツ，$\sigma,\varepsilon>0$ で非退化，分離可能性）をすべて満たすので，
+\begin{enumerate}
+\item 測度値の MFG 解が存在する（Thm.~2.18）．(c) の非凸性があってもよい．
+\item $N$ 細胞ゲームに開ループの $\varepsilon$-ナッシュ均衡が存在し，平均誤差 $\frac1N\sum_i\varepsilon^N_i\to0$（Thm.~2.13(ii)）．
+\end{enumerate}
+一意性は (d) のため主張せず，数値で確認する．FBSM はポントリャーギンの必要条件を解く手法として位置づける［2］．
+
+\section{3\quad 数値解法と結果}
+$b$ を所与として最適応答を求め，100 細胞の粒子法（FP）で新しい $b$ を作り，fictitious play（混合率 $1/(k+1)$）で更新する．最適応答を \textbf{PINN}（HJB を NN で解く）と \textbf{FBSM}（状態・共状態の前向き・後ろ向きスイープ）で比較した．
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.49\columnwidth]{fig/pinn_residual.png}\hfill
+\includegraphics[width=0.49\columnwidth]{fig/pinn_vs_fbsm.png}
+\caption{左：PINN 版の不動点残差．右：同じ $b(t)$ での最適応答（PINN 青，FBSM 赤）．}
+\end{figure}
+
+\sub{PINN}18 件の不具合を修正しても，$\nabla V$ の精度が足りず不動点残差は 0.1〜0.3 で横ばい．同じ $b(t)$ で比べると，PINN の最適応答のコストは FBSM の約 \textbf{6.5 倍}（526{,}563 対 81{,}629）．硬い系（時間スケール差 $10^4$〜$10^5$）・弱いノイズ・bang-bang 制御が原因と考えられる．
+
+\sub{FBSM}不動点残差は単調に減少した（下表）．
+
+\begin{center}\small
+\begin{tabular}{lccccc}\toprule
+反復 $k$ & 1 & 10 & 20 & 30 & 40\\\midrule
+残差 $\|\Phi(b_k)-b_k\|/\|b_k\|$ & 0.431 & 0.083 & 0.047 & 0.034 & 0.026\\\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.6\columnwidth]{fig/fbsm_equilibrium_blood.png}
+\caption{FBSM による MFG 均衡の血中経路（後半 20 反復の平均）．GLU は 3700 から 3030 へ下がる．}
+\end{figure}
+
+\sub{均衡の姿}各細胞は coa を目標付近（約 960）に保つが，血糖は誰も制御しない（図2）．血中との出入りがグリコーゲン分解より約 1 万倍速く，1 細胞では x05 を動かせないため，血糖は「外部性」になる．全細胞が協調すれば GLU は約 5500 まで上がるので，これは MFG（分散的な均衡）と MFC・DDPG（全体最適）の定式化の違いである．
+
+\sub{一意性}血中経路の初期推定を 4 通りに変えた縮小試験（1 時間・5 細胞）では，推定どうしの差は $4\times10^{-5}$〜$3\times10^{-4}$ で，同じ均衡に収束した．
+
+\section{4\quad まとめと今後}
+肝臓代謝モデルは，累積フラックスによる状態の拡張と射影したドリフトにより，Djete の枠組みで均衡の存在と近似ナッシュ性が保証される MFG として成立する．数値解法では PINN は最適応答の精度が足りず，FBSM で均衡を安定に計算できた．今後は 24 時間・本番設定での一意性の確認，均衡の外部性を内部化する MFC との比較を行う．
+
+\vspace{2pt}
+{\footnotesize
+\noindent[1] M.~F.~Djete, Mean field games of controls: on the convergence of Nash equilibria, \textit{Ann.\ Appl.\ Probab.}, 2023.\\
+{[2]} R.~Carmona, F.~Delarue, A.~Lachapelle, Control of McKean--Vlasov dynamics versus mean field games, \textit{Math.\ Financ.\ Econ.}, 2013.\\
+{[3]} P.~Cardaliaguet, Notes on mean field games, 2013.\\
+{[4]} 江藤大輔，エネルギー代謝調節におけるインスリン抵抗性と2型糖尿病の疾患予測シミュレーション，九州工業大学 修士論文，2023．\par}
+\end{document}
