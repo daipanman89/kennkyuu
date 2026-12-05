@@ -22,5 +22,5 @@ function opts = mfg_cost_opts()
         'w_ctrl',     1e-4, ...
         'tauFast',    1, ...                       % 速い反応 r13 の頭打ちの時定数[秒]
         'nGridA',     48, ...                      % argmin H で a1, a2 を探すグリッド点数
-        'stateModel', 'clip');                     % FP の状態モデル: 'clip'（従来）/ 'theory'（理論メモ 9.4 と同じ定義）                         % argmin H で a1, a2 を探すグリッド点数
+        'stateModel', 'clip');                     % FP の状態モデル: 'clip'（従来）/ 'theory'（理論メモ 9.4 と同じ定義）
 end
