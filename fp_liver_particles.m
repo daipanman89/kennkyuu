@@ -287,9 +287,8 @@ function opts = parse_opts(opts)
         'tauFast',        c.tauFast, ... % 速い反応 r13 の頭打ちの時定数[秒]
         'recordCells',    0, ...     % 共状態計算用に制御を記録する細胞数（0なら記録しない）
         'x0',             [], ...    % 6×N の初期状態を直接与える場合（[]なら乱数で生成）
-        'stateModel',     c.stateModel, ... % 'clip'（従来: 状態を max(x,0) で切り詰め）/
-                                     % 'theory'（理論と同じ: 射影したドリフト＋累積フラックス y にノイズ ε）
-        'epsYFrac',       0.01 / sqrt(24*3600), ... % 'theory' での y のノイズ ε = epsYFrac*[6000;2000;1000;100]
+        'stateModel',     c.stateModel, ... % 'clip'=従来（max(x,0)で切り詰め）, 'theory'=理論メモ9.4の定義
+        'epsYFrac',       0.01 / sqrt(24*3600), ... % 'theory' での y のノイズ eps = epsYFrac*[6000;2000;1000;100]
         'policyBlood',    'actual', ... % 方策に渡す血中: 'actual'=実際のB^N(t), 'path'=固定経路bPath
         'bPath',          [] ...        % policyBlood='path' のときの経路 struct(.t, .val)
     );
