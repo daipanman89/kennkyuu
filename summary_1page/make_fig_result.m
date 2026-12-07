@@ -22,17 +22,17 @@ end
 glu = glu / numel(half); coa = coa / numel(half);
 c = mfg_cost_opts();
 
-% 図は (a) 血中グルコース と (b) アセチルCoA の 2 枚に分けて保存する（概要では縦に並べる）。
+% 図は (a) 血中グルコース と (b) アセチルCoA の 2 枚に分けて保存する（概要では横に 2 枚並べる）。
 % (a)(b) の見出しは tex 側で付けるので、画像にはタイトルを入れない。
 figs = gobjects(1, 2);
-figs(1) = figure('Units', 'centimeters', 'Position', [2 2 8.5 3.8], 'Color', 'w');
+figs(1) = figure('Units', 'centimeters', 'Position', [2 2 6 4.8], 'Color', 'w');
 plot(th, glu, 'LineWidth', 1.5); hold on; yline(5000, 'k--', '目標');
 grid on; xlabel('時間 [h]'); ylabel('血中グルコース [nM]');
-xlim([0 24]); ylim([2500 6200]); set(gca, 'FontSize', 9);
-figs(2) = figure('Units', 'centimeters', 'Position', [12 2 8.5 3.8], 'Color', 'w');
+xlim([0 24]); ylim([2500 6200]); set(gca, 'FontSize', 8);
+figs(2) = figure('Units', 'centimeters', 'Position', [9 2 6 4.8], 'Color', 'w');
 plot(th, coa, 'LineWidth', 1.5); hold on; yline(c.targetCoA, 'k--', '目標');
 grid on; xlabel('時間 [h]'); ylabel('アセチルCoA [nM]');
-xlim([0 24]); set(gca, 'FontSize', 9);
+xlim([0 24]); set(gca, 'FontSize', 8);
 fprintf('反復 %d〜%d の平均：GLU %.0f → %.0f、coa %.0f〜%.0f（1時間以降）\n', half(1), half(end), ...
     glu(find(th >= 0.1, 1)), glu(end), min(coa(th >= 1)), max(coa(th >= 1)));
 
