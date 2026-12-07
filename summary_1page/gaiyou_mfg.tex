@@ -1,0 +1,80 @@
+% XeLaTeX でコンパイル（xelatex gaiyou_mfg.tex）
+\documentclass[10pt,a4paper]{article}
+\usepackage[top=15mm,bottom=15mm,left=17mm,right=17mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Noto Serif CJK JP}
+\setsansfont{Noto Sans CJK JP}
+\XeTeXlinebreaklocale "ja"
+\XeTeXlinebreakskip=0pt plus 1pt
+\usepackage{amsmath,amssymb}
+\usepackage{multicol}
+\usepackage{graphicx}
+\usepackage{array,tabularx}
+\usepackage{titlesec}
+\usepackage[font=small]{caption}
+
+\setlength{\columnsep}{7mm}
+\setlength{\parindent}{1em}
+\linespread{1.05}
+\pagestyle{empty}
+\titleformat{\section}{\sffamily\bfseries\normalsize}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+\captionsetup{labelsep=colon}
+\renewcommand{\figurename}{図}
+\renewcommand{\refname}{参考文献}
+
+\begin{document}
+
+\begin{center}
+{\small 2026 年度 九州工業大学大学院 情報工学府 知的システム講究 概要}\par\vspace{2mm}
+{\renewcommand{\arraystretch}{1.6}
+\begin{tabularx}{\textwidth}{|>{\centering\arraybackslash}p{24mm}|>{\centering\arraybackslash}X|>{\centering\arraybackslash}p{24mm}|>{\centering\arraybackslash}X|}
+\hline
+所属分野 & 知的システム工学分野 & 指導教員 & 中茎 隆　教授 \\ \hline
+学生番号 &  & 氏　　名 & 清水 大基 \\ \hline
+論文題目 & \multicolumn{3}{c|}{\parbox[c][12mm][c]{0.75\textwidth}{\centering\large 血中を共有資源とする肝細胞集団の平均場ゲーム：\\均衡の存在と数値計算}} \\ \hline
+\end{tabularx}}
+\end{center}
+\vspace{-1mm}
+
+\begin{multicols}{2}
+\section{はじめに}
+糖尿病などの代謝疾患は，単一臓器の異常ではなく，臓器間ネットワークの破綻によって生じる「ネットワーク病」として捉えられつつある\cite{nagai}．卒業研究\cite{sotsu}では，肝臓のエネルギー代謝モデルを平均場ゲーム（MFG）\cite{huang}の形に再構築し，代表エージェントの方策を深層強化学習（DDPG）で学習した．しかし，代表エージェント 1 体が血中を直接動かし，報酬にも血糖を含む設定であったため，得られた解が MFG 均衡であるかは明らかでなく，均衡の定義と存在も示されていなかった．
+
+そこで本研究では，肝細胞集団を MFG として定式化し直し，均衡の存在を理論的に示すとともに，数値計算で均衡の姿を調べる．
+
+\section{モデルと MFG 均衡}
+細胞 $i$ の状態を $X^i\in\mathbb{R}^6$，制御を $\alpha^i\in A$（コンパクトな箱），血中状態（グルコース，VLDL，遊離脂肪酸，グリセロール）を $b\in\mathbb{R}^4$ とする．
+\begin{align}
+dX^i_t &= \big[f_1(X^i_t,\alpha^i_t)+B\,b_t\big]dt+\Sigma\,dW^i_t, \\
+\dot b_t &= \frac{1}{N}\sum_{i=1}^{N}h(X^i_t,\alpha^i_t,b_t)+k(b_t)
+\end{align}
+各細胞のコストは，自分のグルコース量とアセチルCoA量の目標からのずれと制御の大きさだけで決まり，細胞どうしは血中を通じてのみ相互作用する．
+
+$N\to\infty$ では血中は細胞の分布で決まる経路になる．血中経路 $b$ を所与として代表細胞の最適制御（HJB）を解き，その制御で動く分布（FP）が作る血中経路を $\Phi(b)$ と書く．$\Phi(b)=b$ を満たす $b$ を MFG 均衡と定義した．
+
+\section{均衡の存在}
+このモデルでは，(a) 血中が ODE で動き記憶を持つ，(b) 血中へのフラックスが制御に依存する，(c) 制御について非凸，という点で既存の結果をそのまま使えない．そこで，各細胞に血中へ出した物質の累積量 $Y^i$ を状態として加え，血中を状態分布の経路だけの関数に書き換えた．さらに小さなノイズとドリフトの射影をモデルに加えることで Djete\cite{djete}の仮定をすべて満たすことを確かめ，その定理から，非凸でも測度値の MFG 解が存在すること，$N$ 細胞のゲームには平均誤差が $N\to\infty$ で 0 に近づく（開ループの）近似ナッシュ均衡が存在することを導いた．一意性は主張しない．
+
+\section{数値計算と均衡の姿}
+血中経路を固定して各細胞の最適応答をポントリャーギンの必要条件（FBSM）で求め，100 細胞の粒子法で新しい血中経路を作り，fictitious play で更新した（24 時間，40 反復）．平均経路の不動点残差は 0.55\,\% であった．理論モデルとの差（負の濃度の扱い，最適応答でのノイズの省略）による血中経路の差は 0.5\,\% 以下で，血中経路の初期推定を 4 通りに変えても同じ均衡に収束した．
+\begin{center}
+\includegraphics[width=\linewidth]{fig_result.png}
+\captionof{figure}{均衡における (a) 血中グルコースと (b) アセチルCoA の推移}
+\label{fig:res}
+\end{center}
+図\ref{fig:res}より（値はモデルの正規化した単位），各細胞はアセチルCoAを目標付近（972〜983）に保つ一方，血糖値は 3730 から 3080 へ下がり，目標の 5000 には向かわなかった．各細胞は自分のコストだけを見るため血糖を上げる行動を取らず，血糖は個々の細胞にとって「外部性」となる．これは全体最適（平均場制御）と MFG 均衡の違い\cite{cdl}であり，卒業研究の DDPG の結果との違いを説明する．
+
+\section{まとめと今後の課題}
+肝細胞集団を MFG として定式化し，状態の拡張によって均衡の存在を示した．また，数値計算から血糖が外部性になることを明らかにした．今後は，一意性の理論的な検討と，平均場制御との定量的な比較を進める．
+
+{\footnotesize
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{nagai} 永井 良三, 入來 篤史, 「臓器円環による生体恒常性のダイナミクス」, 実験医学, Vol.~31, No.~5, pp.~55--75, 2013.
+\bibitem{sotsu} 清水 大基, 「平均場ゲーム理論を用いた複雑臓器制御系によるエネルギー代謝調節の解析に関する研究」, 九州工業大学 卒業論文, 2025.
+\bibitem{huang} M. Huang, R. P. Malham\'e, P. E. Caines, ``Large population stochastic dynamic games,'' \textit{Commun. Inf. Syst.}, Vol.~6, No.~3, pp.~221--252, 2006.
+\bibitem{djete} M. F. Djete, ``Mean field games of controls: on the convergence of Nash equilibria,'' \textit{Ann. Appl. Probab.}, 2023.
+\bibitem{cdl} R. Carmona, F. Delarue, A. Lachapelle, ``Control of McKean--Vlasov dynamics versus mean field games,'' \textit{Math. Financ. Econ.}, Vol.~7, pp.~131--166, 2013.
+\end{thebibliography}}
+\end{multicols}
+\end{document}
