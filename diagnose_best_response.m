@@ -56,7 +56,7 @@ for g = [1, gTest]
     X = out.Xk(:, :, 1:nCtrl); P = out.P(:, :, 1:nCtrl);
     x = reshape(X, 6, []); p = reshape(P, 6, []); a = reshape(A, 6, []);
     b = kron(out.bk, ones(1, N));
-    aStar = optimal_control(x, b, p, re, opts);
+    aStar = in_chunks(@(ii) optimal_control(x(:, ii), b(:, ii), p(:, ii), re, opts), size(x, 2), 2000);
     nrm = norm(a(:));
     fprintf('\n[%s]  PMP 残差 %.3g\n', names{g}, norm(aStar(:) - a(:)) / nrm);
     fprintf('   成分ごと ||a_i - a*_i|| / ||A||: %s\n', mat2str(sqrt(sum((aStar - a).^2, 2))' ./ nrm, 3));
@@ -73,10 +73,11 @@ for g = [1, gTest]
     % 歩幅 γ は単位に依存するので、H の制御コスト部分の曲率 2*w_ctrl の逆数にとる。
     % ゲイン a3..a6 では H は「1次 + w_ctrl*(a-aRef)^2」なので、この γ で r は (2) の残差と一致する。
     gam = 1 / (2 * c.w_ctrl);
-    Ga  = grad_H(x, a, b, p, re, opts);
+    Ga  = in_chunks(@(ii) grad_H(x(:, ii), a(:, ii), b(:, ii), p(:, ii), re, opts), size(x, 2), 20000);
     aR  = repmat(min(max(c.aRef, c.aLow), c.aHigh), 1, size(a, 2));
     rPG = a - min(max(a - gam .* Ga, c.aLow), c.aHigh);
-    rR  = aR - min(max(aR - gam .* grad_H(x, aR, b, p, re, opts), c.aLow), c.aHigh);
+    GR  = in_chunks(@(ii) grad_H(x(:, ii), aR(:, ii), b(:, ii), p(:, ii), re, opts), size(x, 2), 20000);
+    rR  = aR - min(max(aR - gam .* GR, c.aLow), c.aHigh);
     fprintf('   射影勾配の残差 ||a - Proj(a - γ∇H)|| / ||A||（γ = 1/(2 w_ctrl)）= %.3g（aRef では %.3g）\n', ...
         norm(rPG(:)) / nrm, norm(rR(:)) / nrm);
     fprintf('   成分ごと: %s\n', mat2str(sqrt(sum(rPG.^2, 2))' ./ nrm, 3));
@@ -97,6 +98,17 @@ end
 end
 
 % =====================================================================
+function Y = in_chunks(fun, n, chunk)
+%   列が多い（細胞数 × 制御区間数）とメモリが足りなくなるので、列を chunk 個ずつに分けて計算する
+    Y = [];
+    for i0 = 1:chunk:n
+        ii = i0:min(i0 + chunk - 1, n);
+        y = fun(ii);
+        if isempty(Y), Y = zeros(size(y, 1), n); end
+        Y(:, ii) = y;
+    end
+end
+
 function J = eval_cost(x0, bTraj, re, opts, A)
     o = opts; o.maxSweeps = 0;
     [~, out] = fbsm_best_response(x0, bTraj, re, o, A);
