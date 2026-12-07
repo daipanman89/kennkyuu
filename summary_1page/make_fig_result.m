@@ -25,11 +25,11 @@ c = mfg_cost_opts();
 fig = figure('Units', 'centimeters', 'Position', [2 2 16 5.5], 'Color', 'w');
 subplot(1, 2, 1);
 plot(th, glu, 'LineWidth', 1.5); hold on; yline(5000, 'k--', '目標');
-grid on; xlabel('時間 [h]'); ylabel('血中グルコース'); title('(a) 血中グルコース');
+grid on; xlabel('時間 [h]'); ylabel('血中グルコース [nM]'); title('(a) 血中グルコース');
 xlim([0 24]); ylim([2500 6200]);
 subplot(1, 2, 2);
 plot(th, coa, 'LineWidth', 1.5); hold on; yline(c.targetCoA, 'k--', '目標');
-grid on; xlabel('時間 [h]'); ylabel('アセチルCoA（細胞平均）'); title('(b) アセチルCoA');
+grid on; xlabel('時間 [h]'); ylabel('アセチルCoA（細胞平均） [nM]'); title('(b) アセチルCoA');
 xlim([0 24]);
 fprintf('反復 %d〜%d の平均：GLU %.0f → %.0f、coa %.0f〜%.0f（1時間以降）\n', half(1), half(end), ...
     glu(find(th >= 0.1, 1)), glu(end), min(coa(th >= 1)), max(coa(th >= 1)));
