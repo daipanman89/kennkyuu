@@ -59,7 +59,10 @@ $N\to\infty$ では血中は細胞の分布で決まる経路になる．血中�
 \section{数値計算と均衡の姿}
 血中経路を固定して各細胞の最適応答をポントリャーギンの必要条件（FBSM）で求め，100 細胞の粒子法で新しい血中経路を作り，fictitious play で更新した（24 時間，40 反復）．平均経路の不動点残差は 0.55\,\% であった．理論モデルとの差（負の濃度の扱い，最適応答でのノイズの省略）による血中経路の差は 0.5\,\% 以下で，血中経路の初期推定を 4 通りに変えても同じ均衡に収束した．
 \begin{center}
-\includegraphics[width=\linewidth]{fig_result.png}
+\includegraphics[width=0.92\linewidth]{fig_glu.png}\\[-0.5mm]
+{\small (a) 血中グルコース}\\[1.5mm]
+\includegraphics[width=0.92\linewidth]{fig_coa.png}\\[-0.5mm]
+{\small (b) アセチルCoA}
 \captionof{figure}{均衡における (a) 血中グルコースと (b) アセチルCoA の推移}
 \label{fig:res}
 \end{center}
